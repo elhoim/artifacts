@@ -14,6 +14,8 @@ from tests import test_lib
 class YamlArtifactsReaderTest(test_lib.BaseTestCase):
     """YAML artifacts reader tests."""
 
+    # pylint: disable=protected-access
+
     _DEFINITION_INVALID_SUPPORTED_OS_1 = """\
 name: BadSupportedOS
 doc: supported_os should be an array of strings.
@@ -227,6 +229,28 @@ supported_os: [Windows]
         source_type = artifact_definition.sources[0]
         self.assertIsNotNone(source_type)
         self.assertEqual(source_type.type_indicator, definitions.TYPE_INDICATOR_COMMAND)
+
+    def testReadDocuments(self):
+        """Tests the _ReadDocuments function."""
+        artifact_reader = reader.YamlArtifactsReader()
+
+        # The second value is not supported by the libyaml based loader.
+        for yaml_data, expected_documents in (
+            (
+                "---\nname: Test\n---\naliases: [T1]\n",
+                [{"name": "Test"}, {"aliases": ["T1"]}],
+            ),
+            ("aliases: [T1:, T2]\n", [{"aliases": [{"T1": None}, "T2"]}]),
+        ):
+            for fast_loader in (reader.YamlArtifactsReader._FAST_LOADER, None):
+                setattr(artifact_reader, "_FAST_LOADER", fast_loader)
+                documents = list(artifact_reader._ReadDocuments(io.StringIO(yaml_data)))
+                self.assertEqual(documents, expected_documents)
+
+        artifact_reader = reader.YamlArtifactsReader()
+
+        with self.assertRaises(yaml.YAMLError):
+            list(artifact_reader._ReadDocuments(io.StringIO("aliases: [T1\n")))
 
     def testReadFileObjectInvalidSupportedOS(self):
         """Tests the ReadFileObject function on an invalid supported_os."""

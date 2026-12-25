@@ -325,6 +325,33 @@ class JsonArtifactsReader(ArtifactsReader):
 class YamlArtifactsReader(ArtifactsReader):
     """YAML artifacts reader."""
 
+    # The libyaml based loader is considerably faster, but not available on every
+    # platform.
+    _FAST_LOADER = getattr(yaml, "CSafeLoader", None)
+
+    def _ReadDocuments(self, file_object):
+        """Reads the documents of a YAML file.
+
+        Args:
+          file_object (file): file-like object to read from.
+
+        Returns:
+          iterable[object]: documents.
+
+        Raises:
+          yaml.YAMLError: if the YAML file cannot be read.
+        """
+        if self._FAST_LOADER is not None and file_object.seekable():
+            file_offset = file_object.tell()
+            try:
+                return list(yaml.load_all(file_object, Loader=self._FAST_LOADER))
+
+            except yaml.YAMLError:
+                # libyaml is more strict than the Python based loader.
+                file_object.seek(file_offset)
+
+        return yaml.safe_load_all(file_object)
+
     def ReadFileObject(self, file_object):
         """Reads artifact definitions from a file-like object.
 
@@ -339,7 +366,7 @@ class YamlArtifactsReader(ArtifactsReader):
               or incorrect.
         """
         # TODO: add try, except?
-        yaml_generator = yaml.safe_load_all(file_object)
+        yaml_generator = self._ReadDocuments(file_object)
 
         last_artifact_definition = None
         for yaml_definition in yaml_generator:
